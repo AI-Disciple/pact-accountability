@@ -67,7 +67,7 @@ async function load() {
   const { data: pacts, error } = await sb.from("ab_pacts").select("*").order("created_at", { ascending: false });
   if (error) { toast(error.message); return; }
   const ids = pacts.map((p) => p.id);
-  const uids = [...new Set(pacts.flatMap((p) => [p.creator, p.partner]).filter(Boolean))];
+  const uids = [...new Set([S.user.id, ...pacts.flatMap((p) => [p.creator, p.partner])].filter(Boolean))];
   const [g, c, pr] = await Promise.all([
     ids.length ? sb.from("ab_goals").select("*").in("pact_id", ids) : { data: [] },
     ids.length ? sb.from("ab_checkins").select("*").in("pact_id", ids).order("created_at", { ascending: false }) : { data: [] },
@@ -123,7 +123,8 @@ function statusChip(p) {
 }
 
 function renderHome() {
-  const name = S.names[S.user.id] || S.user.user_metadata?.name || "";
+  const md = S.user.user_metadata || {};
+  const name = String(md.display_name || md.name || S.names[S.user.id] || "").trim().split(/\s+/)[0];
   const list = S.pacts.map((p) => {
     const g = goalOf(p, S.user.id), o = otherId(p);
     return `<button class="card stack" data-act="open" data-id="${p.id}">
@@ -299,7 +300,7 @@ document.addEventListener("submit", async (e) => {
   try {
     if (f.id === "auth") {
       if (S.authMode === "signup") {
-        const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { data: { name: v.name.trim() }, emailRedirectTo: location.href } });
+        const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { data: { display_name: v.name.trim() }, emailRedirectTo: location.href } });
         if (error) throw error;
         if (!data.session) { toast("Check your inbox to confirm your email, then sign in."); S.authMode = "signin"; render(); }
       } else {

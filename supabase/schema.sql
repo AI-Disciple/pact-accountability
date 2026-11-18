@@ -50,7 +50,7 @@ create index on public.ab_checkins (user_id);
 create function public.ab_ensure_profile() returns void
 language sql security definer set search_path = '' as $$
   insert into public.ab_profiles (id, name)
-  select u.id, coalesce(nullif(trim(u.raw_user_meta_data->>'name'), ''), split_part(u.email, '@', 1))
+  select u.id, coalesce(nullif(trim(u.raw_user_meta_data->>'display_name'), ''), nullif(trim(u.raw_user_meta_data->>'name'), ''), split_part(u.email, '@', 1))
   from auth.users u where u.id = (select auth.uid())
   on conflict (id) do nothing;
 $$;
