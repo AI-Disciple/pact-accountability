@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "pact", "runtimeExecutable": "npx", "runtimeArgs": ["--yes", "serve", "-l", "4173", "."], "port": 4173 }
+  ]
+}
