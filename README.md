@@ -20,27 +20,3 @@ No build step and no framework: `index.html`, `styles.css`, `app.js`, plus `conf
 | Tables, policies and functions | `supabase/schema.sql`, then `supabase/migrations/` in order |
 | Photo referee | Supabase edge function `supabase/functions/verify-proof/` |
 | Photos | Private storage bucket `ab-proofs` |
-
-Security in short:
-
-- The browser can only read. Every write goes through a database function that checks who's asking, or through the referee function.
-- You see a pact, its goals and its check-ins only if you're in it, and you see only your buddy's name.
-- Proof photos sit in a private bucket. Only the two people in the pact can open them.
-- The referee runs at most 8 checks per person per day and 300 for the whole app, so the Anthropic bill has a ceiling.
-
-## Running it locally
-
-Serve the folder with any static server, for example:
-
-```powershell
-python -m http.server 8000
-```
-
-To run your own backend, create a Supabase project, apply the SQL above, turn on anonymous sign-ins (Authentication → Sign In / Providers), and deploy the referee:
-
-```powershell
-supabase functions deploy verify-proof
-supabase secrets set ANTHROPIC_API_KEY=your-key
-```
-
-Then put your project URL and publishable key in `config.js`.
