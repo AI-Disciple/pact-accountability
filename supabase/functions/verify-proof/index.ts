@@ -42,6 +42,11 @@ Deno.serve(async (req) => {
 
     const { data: goal } = await admin.from("ab_goals").select("*").eq("pact_id", pact_id).eq("user_id", user.id).single();
 
+    // Daily caps per person and for everyone together (see ab_consume_referee). New anonymous users are free to make.
+    const { data: allowed, error: capErr } = await admin.rpc("ab_consume_referee", { p_uid: user.id });
+    if (capErr) throw capErr;
+    if (allowed !== true) return json({ error: "The referee has checked enough photos for today. Try again tomorrow." }, 429);
+
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) return json({ error: "AI verification is not configured yet (missing ANTHROPIC_API_KEY)" }, 503);
 

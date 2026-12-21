@@ -1,4 +1,4 @@
--- Accountability Buddy schema
+-- Pact base schema. Apply the files in supabase/migrations/ after this one; they tighten these policies.
 
 create table public.ab_profiles (
   id uuid primary key references auth.users on delete cascade,

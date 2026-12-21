@@ -7,7 +7,7 @@ const $toast = document.getElementById("toast");
 const sb = cfg.SUPABASE_URL ? supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
 
 const S = {
-  user: null, authMode: "signup", pacts: [], goals: [], checkins: [], names: {},
+  user: null, authMode: "signin", started: false, pacts: [], goals: [], checkins: [], names: {},
   pactId: null, urls: {}, joinCode: new URLSearchParams(location.search).get("join") || "", loaded: false,
 };
 
@@ -61,6 +61,10 @@ function phase(p) {
 const otherId = (p) => (p.creator === S.user.id ? p.partner : p.creator);
 const goalOf = (p, uid) => S.goals.find((g) => g.pact_id === p.id && g.user_id === uid);
 const unit = (p) => (p.cadence === "weekly" ? "week" : "day");
+const isAnon = () => !!S.user?.is_anonymous;
+const myName = () => { const md = S.user?.user_metadata || {}; return String(S.names[S.user?.id] || md.display_name || md.name || "").trim(); };
+// Asked only when it's needed: the first time someone creates or joins a pact.
+const nameField = () => myName() ? "" : `<label class="f"><span>Your name (your buddy sees this)</span><input type="text" name="myname" required maxlength="40" autocomplete="given-name" placeholder="Alex"></label>`;
 
 /* ---------- data ---------- */
 async function load() {
@@ -89,26 +93,25 @@ async function refresh() { await load(); render(); }
 /* ---------- views ---------- */
 function render() {
   if (!sb) { $app.innerHTML = `<div class="card empty stack"><h2>Almost there</h2><p class="mute">Add your Supabase URL and key to <b>config.js</b> to start.</p></div>`; return; }
-  if (!S.user) return renderAuth();
+  if (!S.user || S.showSignIn) return renderAuth();
   if (!S.loaded) { $app.innerHTML = `<div class="boot"><div class="spinner"></div></div>`; return; }
   const p = S.pacts.find((x) => x.id === S.pactId);
   p ? renderPact(p) : renderHome();
 }
 
 function renderAuth() {
-  const up = S.authMode === "signup";
   $app.innerHTML = `<div class="view stack">
     <div class="brand"><i>◆</i>Pact</div>
     <div class="hero stack"><h1>Keep your word.<br><em>Or pay up.</em></h1>
       <p class="mute">Two people. Two goals. One stake. Send photo proof and an AI referee decides if it counts.</p></div>
     ${S.joinCode ? `<div class="chip accent">Invite ${esc(S.joinCode.toUpperCase())} is waiting for you</div>` : ""}
-    <form id="auth" class="card stack">
-      ${up ? `<label class="f"><span>Your name</span><input type="text" name="name" required maxlength="40" autocomplete="given-name" placeholder="Alex"></label>` : ""}
+    ${S.authError ? `<p class="mute small">${esc(S.authError)}</p>` : ""}
+    ${S.user ? `<button class="btn" data-act="back-to-app">Back to my pacts</button>` : `<button class="btn" data-act="start-anon">Start without an account</button>`}
+    <form id="auth" class="card stack"><p class="mute small">Saved your account on another device? Sign in to get your pacts back.</p>
       <label class="f"><span>Email</span><input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
-      <label class="f"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="${up ? "new-password" : "current-password"}" placeholder="At least 6 characters"></label>
-      <button class="btn">${up ? "Create account" : "Sign in"}</button>
+      <label class="f"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="current-password" placeholder="Your password"></label>
+      <button class="btn ghost">Sign in</button>
     </form>
-    <div style="text-align:center"><button class="btn link" data-act="auth-mode">${up ? "I already have an account" : "I need an account"}</button></div>
   </div>`;
 }
 
@@ -134,8 +137,8 @@ function renderHome() {
   }).join("");
   $app.innerHTML = `<div class="view stack">
     <div class="row between"><div class="brand"><i>◆</i>Pact</div>
-      <div class="row"><button class="icon-btn" data-act="refresh" aria-label="Refresh">↻</button><button class="icon-btn" data-act="signout" aria-label="Sign out">⎋</button></div></div>
-    <div style="padding:14px 0 4px"><h1>Hey ${esc(name)}</h1><p class="mute">Your pacts</p></div>
+      <div class="row"><button class="icon-btn" data-act="refresh" aria-label="Refresh">↻</button><button class="icon-btn" data-act="account" aria-label="Account">⚙</button></div></div>
+    <div style="padding:14px 0 4px"><h1>Hey ${esc(name || "there")}</h1><p class="mute">Your pacts</p></div>
     ${list || `<div class="card empty stack"><div style="font-size:40px">🤝</div><h2>No pact yet</h2><p class="mute">Start one and send the code to your buddy, or join theirs.</p></div>`}
     <div class="cta"><div class="row"><button class="btn ghost" data-act="join">Join with code</button><button class="btn" data-act="create">New pact</button></div></div>
   </div>`;
@@ -211,6 +214,7 @@ function renderPact(p) {
 /* ---------- sheets ---------- */
 function createSheet() {
   sheet(`<form id="create" class="stack"><h2>New pact</h2>
+    ${nameField()}
     <label class="f"><span>Your goal</span><input type="text" name="goal" required maxlength="200" placeholder="In bed by 11pm"></label>
     <label class="f"><span>How you'll prove it (the AI referee checks this)</span><textarea name="hint" required maxlength="300" placeholder="Screenshot of my sleep tracker showing bedtime before 11pm"></textarea></label>
     <div class="f"><label class="f"><span>Proof every</span></label><div class="seg">
@@ -233,9 +237,26 @@ function joinConfirmSheet(code, pv) {
   sheet(`<form id="joinDo" class="stack" data-code="${esc(code)}"><h2>${esc(pv.creator_name)} challenges you</h2>
     <div class="card stake"><div class="lbl">The stake</div><div class="val">${esc(pv.stake)}</div></div>
     <p class="mute small">Their goal: <b style="color:var(--text)">${esc(pv.creator_goal)}</b><br>Proof every ${pv.cadence === "weekly" ? "week" : "day"} for ${pv.duration_days} days · ${pv.allowed_misses} misses allowed</p>
+    ${nameField()}
     <label class="f"><span>Your goal</span><input type="text" name="goal" required maxlength="200" placeholder="Gym 4 times a week"></label>
     <label class="f"><span>How you'll prove it</span><textarea name="hint" required maxlength="300" placeholder="Photo of the gym check-in screen with today's date"></textarea></label>
     <button class="btn">Accept the stake & start</button></form>`);
+}
+
+function accountSheet() {
+  const keep = isAnon()
+    ? `<form id="saveAccount" class="card stack"><h3>Keep your pacts</h3>
+        <p class="mute small">Right now Pact knows you only on this device. Add an email and password to open your pacts on any phone or computer.</p>
+        <label class="f"><span>Email</span><input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
+        <label class="f"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="At least 6 characters"></label>
+        <button class="btn">Save my account</button></form>
+      <div style="text-align:center"><button class="btn link" data-act="use-existing">I already have an account</button></div>`
+    : `<div class="card stack"><p class="mute small">Saved as <b style="color:var(--text)">${esc(S.user.email)}</b>. Sign in with it on any device.</p>
+        <button class="btn ghost" data-act="signout">Sign out</button></div>`;
+  sheet(`<div class="stack"><h2>Account</h2>
+    <form id="setName" class="stack"><label class="f"><span>Your name</span><input type="text" name="myname" required maxlength="40" value="${esc(myName())}" autocomplete="given-name" placeholder="Alex"></label>
+      <button class="btn ghost">Save name</button></form>
+    ${keep}</div>`);
 }
 
 /* ---------- actions ---------- */
@@ -273,12 +294,38 @@ async function shrink(file) {
   return file;
 }
 
+async function saveName(name) {
+  const { error } = await sb.rpc("ab_set_name", { p_name: name });
+  if (error) throw error;
+  S.names[S.user.id] = name.trim().slice(0, 40);
+}
+// Turns this device's anonymous user into a normal account, keeping every pact.
+async function saveAccount(email, password) {
+  const { data, error } = await sb.auth.updateUser({ email });
+  if (error) throw new Error(/already/i.test(error.message) ? "That email already has a Pact account. Use “I already have an account” to sign in to it." : error.message);
+  if (data.user?.email !== email) { closeSheet(); toast("Check your inbox and confirm your email, then come back to set a password."); return; }
+  const { error: pwError } = await sb.auth.updateUser({ password });
+  if (pwError) throw pwError;
+  closeSheet(); toast("Account saved. Sign in with this email on any device.");
+}
+async function startAnonymous() {
+  S.authError = ""; S.showSignIn = false;
+  const { error } = await sb.auth.signInAnonymously();
+  if (error) { S.authError = "Couldn't start without an account right now. Sign in instead, or try again in a minute."; render(); }
+}
+
 document.addEventListener("click", async (e) => {
   if (e.target === $overlay) return closeSheet();
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act;
-  if (act === "auth-mode") { S.authMode = S.authMode === "signup" ? "signin" : "signup"; render(); }
-  else if (act === "signout") { await sb.auth.signOut(); }
+  if (act === "start-anon") { busy(el, true); await startAnonymous(); }
+  else if (act === "account") accountSheet();
+  else if (act === "back-to-app") { S.showSignIn = false; render(); }
+  else if (act === "use-existing") {
+    if (!confirm("Sign in to your saved account? Pacts you started on this device without an account stay here and won't move over.")) return;
+    closeSheet(); S.authError = ""; S.showSignIn = true; render();
+  }
+  else if (act === "signout") { closeSheet(); await sb.auth.signOut(); }
   else if (act === "refresh") { busy(el, true); await refresh(); toast("Up to date"); }
   else if (act === "home") { S.pactId = null; render(); }
   else if (act === "open") { S.pactId = el.dataset.id; render(); await loadUrls(S.pactId); render(); }
@@ -299,15 +346,15 @@ document.addEventListener("submit", async (e) => {
   busy(btn, true);
   try {
     if (f.id === "auth") {
-      if (S.authMode === "signup") {
-        const { data, error } = await sb.auth.signUp({ email: v.email, password: v.password, options: { data: { display_name: v.name.trim() }, emailRedirectTo: location.href } });
-        if (error) throw error;
-        if (!data.session) { toast("Check your inbox to confirm your email, then sign in."); S.authMode = "signin"; render(); }
-      } else {
-        const { error } = await sb.auth.signInWithPassword({ email: v.email, password: v.password });
-        if (error) throw error;
-      }
+      S.showSignIn = false;
+      const { error } = await sb.auth.signInWithPassword({ email: v.email, password: v.password });
+      if (error) { S.showSignIn = !!S.user; throw new Error(error.message === "Invalid login credentials" ? "That email and password don't match." : error.message); }
+    } else if (f.id === "setName") {
+      await saveName(v.myname); closeSheet(); render(); toast("Name saved");
+    } else if (f.id === "saveAccount") {
+      await saveAccount(v.email.trim(), v.password);
     } else if (f.id === "create") {
+      if (v.myname) await saveName(v.myname);
       const { data, error } = await sb.rpc("ab_create_pact", { p_stake: v.stake, p_cadence: v.cadence, p_duration: +v.duration, p_allowed: +v.allowed, p_goal: v.goal, p_hint: v.hint });
       if (error) throw error;
       closeSheet(); S.pactId = data; await refresh();
@@ -319,6 +366,7 @@ document.addEventListener("submit", async (e) => {
       if (data.own) throw new Error("That's your own pact. Send the code to your buddy.");
       joinConfirmSheet(code, data);
     } else if (f.id === "joinDo") {
+      if (v.myname) await saveName(v.myname);
       const { data, error } = await sb.rpc("ab_join_pact", { p_code: f.dataset.code, p_goal: v.goal, p_hint: v.hint, p_today: todayStr() });
       if (error) throw error;
       closeSheet(); S.joinCode = ""; history.replaceState(null, "", location.pathname); S.pactId = data; await refresh(); toast("Pact started. Good luck!");
@@ -336,10 +384,14 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && S.
 
 /* ---------- boot ---------- */
 if (!sb) render();
-else sb.auth.onAuthStateChange((_evt, session) => {
-  const was = S.user?.id; S.user = session?.user || null;
-  if (!S.user) { S.loaded = false; S.pactId = null; render(); return; }
+else {
+  sb.auth.onAuthStateChange((_evt, session) => {
+    const was = S.user?.id; S.user = session?.user || null;
+    if (!S.user) { S.loaded = false; S.pactId = null; render(); return; }
   if (was === S.user.id) return;
   render();
-  setTimeout(async () => { await refresh(); if (S.joinCode) joinSheet(S.joinCode); }, 0);
-});
+    setTimeout(async () => { await refresh(); if (S.joinCode) joinSheet(S.joinCode); }, 0);
+  });
+  // No session yet: go straight into the app as an anonymous user (an account can be added later in settings).
+  sb.auth.getSession().then(({ data }) => { if (!data.session) startAnonymous(); });
+}

@@ -1,0 +1,4 @@
+# Publish only the files the app needs, not the database schema, functions or notes.
+[build]
+  command = "mkdir -p site && cp index.html app.js config.js styles.css site/"
+  publish = "site"
