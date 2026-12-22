@@ -7,7 +7,7 @@ const $toast = document.getElementById("toast");
 const sb = cfg.SUPABASE_URL ? supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_KEY) : null;
 
 const S = {
-  user: null, authMode: "signin", started: false, pacts: [], goals: [], checkins: [], names: {},
+  user: null, authMode: "choose", pacts: [], goals: [], checkins: [], names: {},
   pactId: null, urls: {}, joinCode: new URLSearchParams(location.search).get("join") || "", loaded: false,
 };
 
@@ -99,19 +99,28 @@ function render() {
   p ? renderPact(p) : renderHome();
 }
 
+// First screen for anyone without a session. Nothing is created until they pick an option.
+// Someone already using Pact without an account only gets the sign-in form here (S.showSignIn).
 function renderAuth() {
+  const mode = S.user ? "signin" : S.authMode, up = mode === "signup";
   $app.innerHTML = `<div class="view stack">
     <div class="brand"><i>◆</i>Pact</div>
     <div class="hero stack"><h1>Keep your word.<br><em>Or pay up.</em></h1>
       <p class="mute">Two people. Two goals. One stake. Send photo proof and an AI referee decides if it counts.</p></div>
     ${S.joinCode ? `<div class="chip accent">Invite ${esc(S.joinCode.toUpperCase())} is waiting for you</div>` : ""}
-    ${S.authError ? `<p class="mute small">${esc(S.authError)}</p>` : ""}
-    ${S.user ? `<button class="btn" data-act="back-to-app">Back to my pacts</button>` : `<button class="btn" data-act="start-anon">Start without an account</button>`}
-    <form id="auth" class="card stack"><p class="mute small">Saved your account on another device? Sign in to get your pacts back.</p>
+    ${S.authError ? `<p class="mute small" role="alert">${esc(S.authError)}</p>` : ""}
+    ${mode === "choose" ? `<div class="card stack">
+      <button class="btn" data-act="auth-mode" data-mode="signup">Create an account</button>
+      <button class="btn ghost" data-act="start-anon">Use Pact without an account</button>
+      <p class="mute small">Without an account, your pacts only open in this browser. You can add an email later.</p>
+    </div>
+    <div style="text-align:center"><button class="btn link" data-act="auth-mode" data-mode="signin">I already have an account</button></div>`
+    : `<form id="auth" class="card stack">
       <label class="f"><span>Email</span><input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
-      <label class="f"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="current-password" placeholder="Your password"></label>
-      <button class="btn ghost">Sign in</button>
+      <label class="f"><span>Password</span><input type="password" name="password" required minlength="6" autocomplete="${up ? "new-password" : "current-password"}" placeholder="${up ? "At least 6 characters" : "Your password"}"></label>
+      <button class="btn">${up ? "Create account" : "Sign in"}</button>
     </form>
+    <div style="text-align:center">${S.user ? `<button class="btn link" data-act="back-to-app">Back to my pacts</button>` : `<button class="btn link" data-act="auth-mode" data-mode="choose">Back</button>`}</div>`}
   </div>`;
 }
 
@@ -311,7 +320,7 @@ async function saveAccount(email, password) {
 async function startAnonymous() {
   S.authError = ""; S.showSignIn = false;
   const { error } = await sb.auth.signInAnonymously();
-  if (error) { S.authError = "Couldn't start without an account right now. Sign in instead, or try again in a minute."; render(); }
+  if (error) { S.authError = "Couldn't start without an account right now. Create one instead, or try again in a minute."; render(); }
 }
 
 document.addEventListener("click", async (e) => {
@@ -319,6 +328,7 @@ document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act;
   if (act === "start-anon") { busy(el, true); await startAnonymous(); }
+  else if (act === "auth-mode") { S.authError = ""; S.authMode = el.dataset.mode; render(); }
   else if (act === "account") accountSheet();
   else if (act === "back-to-app") { S.showSignIn = false; render(); }
   else if (act === "use-existing") {
@@ -345,7 +355,11 @@ document.addEventListener("submit", async (e) => {
   const f = e.target, v = Object.fromEntries(new FormData(f)), btn = f.querySelector("button.btn");
   busy(btn, true);
   try {
-    if (f.id === "auth") {
+    if (f.id === "auth" && !S.user && S.authMode === "signup") {
+      const { data, error } = await sb.auth.signUp({ email: v.email.trim(), password: v.password, options: { emailRedirectTo: location.href } });
+      if (error) throw new Error(/already/i.test(error.message) ? "That email already has an account. Go back and sign in instead." : error.message);
+      if (!data.session) { toast("Check your inbox to confirm your email, then sign in."); S.authMode = "signin"; render(); }
+    } else if (f.id === "auth") {
       S.showSignIn = false;
       const { error } = await sb.auth.signInWithPassword({ email: v.email, password: v.password });
       if (error) { S.showSignIn = !!S.user; throw new Error(error.message === "Invalid login credentials" ? "That email and password don't match." : error.message); }
@@ -387,11 +401,9 @@ if (!sb) render();
 else {
   sb.auth.onAuthStateChange((_evt, session) => {
     const was = S.user?.id; S.user = session?.user || null;
-    if (!S.user) { S.loaded = false; S.pactId = null; render(); return; }
+    if (!S.user) { S.loaded = false; S.pactId = null; S.authMode = "choose"; render(); return; }
   if (was === S.user.id) return;
   render();
     setTimeout(async () => { await refresh(); if (S.joinCode) joinSheet(S.joinCode); }, 0);
   });
-  // No session yet: go straight into the app as an anonymous user (an account can be added later in settings).
-  sb.auth.getSession().then(({ data }) => { if (!data.session) startAnonymous(); });
 }

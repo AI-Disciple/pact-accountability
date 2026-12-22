@@ -2,7 +2,7 @@
 
 An accountability app for two people. Each of you sets a goal and how you'll prove it, you agree on a stake, and every day (or week) you send a photo as proof. An AI referee looks at the photo and decides whether it counts. Miss more often than the pact allows and you owe your buddy the stake.
 
-Live at https://pactwise.netlify.app. There's no sign-up: you're in as soon as the page opens. You add your name when you start or join a pact, and you can save the account with an email and password under the ⚙ menu to use it on another device.
+Live at https://pactwise.netlify.app. You can create an account with an email, or use it without one. You add your name when you start or join a pact, and if you started without an account you can add an email and password later under the ⚙ menu to use it on another device.
 
 ## How a pact works
 
